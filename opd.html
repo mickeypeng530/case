@@ -1918,9 +1918,9 @@
         const days = ['日', '一', '二', '三', '四', '五', '六'];
         const today = formatDate(new Date());
         const counts = state.visitCountsByDate || (state.visitCountsByDate = {});
-        // 最上面一組「接下來 8 週」（跨年份），下面才是該年全部。同一天會出現兩次（接下來 + 該年），selected 只給上面那個
-        const near = nearClinicDates(allDates, today);
-        const nearSet = new Set(near);
+        // 最上面一組「接下來 8 週」只放「不屬於目前這一年」的日期（年底才會有：隔年 1 月那幾診），
+        // 目前這一年的照舊在下面的年份清單 → 整份選單沒有任何一天出現兩次
+        const near = nearClinicDates(allDates, today).filter(ds => !ds.startsWith(currentYear));
         const renderOptions = () => {
             const opt = (d, inNear) => {
                 const md = d.date.slice(5).replace('-', '/');
@@ -1932,10 +1932,10 @@
                 if (d.type === 'ad-hoc') textColor = '#fca5a5';
                 else if (d.date < today) textColor = '#94a3b8';     // 過去：灰
                 else textColor = '#86efac';                          // 今天 / 未來：綠
-                // 「接下來」組裡不是今年的日期前面帶年份（27/01/07），免得跟今年同月日搞混
-                const yy = (inNear && d.date.slice(0, 4) !== today.slice(0, 4)) ? d.date.slice(2, 4) + '/' : '';
+                // 「接下來」組都是別年的日期，前面帶年份（27/01/07），免得跟下面那一年的同月日搞混
+                const yy = inNear ? d.date.slice(2, 4) + '/' : '';
                 const label = (d.type === 'ad-hoc' ? '★ ' : '') + `${yy}${md} (${wd})` + (d.type === 'ad-hoc' ? ' 加診' : '') + countStr;
-                const sel = d.date === currentValue && (inNear || !nearSet.has(d.date));
+                const sel = d.date === currentValue;
                 return `<option value="${d.date}" ${sel ? 'selected' : ''} style="color:${textColor};">${label}</option>`;
             };
             const grp = (label, list) => list.length
@@ -1945,7 +1945,7 @@
         };
         renderOptions();
         // 非同步抓未快取的日期 visit 數，抓到再 re-render select
-        const missing = [...new Set([...nearSet, ...yearDates.map(d => d.date)])].filter(dt => !(dt in counts));
+        const missing = [...near, ...yearDates.map(d => d.date)].filter(dt => !(dt in counts));
         if (missing.length > 0) {
             Promise.all(missing.map(async dt => {
                 try {
