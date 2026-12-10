@@ -2051,6 +2051,26 @@
     // 括號群組是 non-capturing，m[1..4] 的編號不變。proclist-core.js 有三處同款規則，要一起改
     const RTC_PATTERN = /(?:(\d{2})\/)?(\d{1,2})\/(\d{1,2})\s*(?:[(（][^()（）\n]{0,20}[)）]\s*)?RTC(\??)/gi;
 
+    // 只寫年月的回診（「27/09 RTC」「27/09 回診」）→ 補成該月最早的規律門診日。
+    // 只在看診視窗按「儲存」時跑（handleVisitSave）；整頁 Plan 編輯模式不跑，免得打到一半被換掉。
+    // 判定：第一個數字 > 12（不可能是月份 → 一定是年）、第二個 1~12、後面不是「/日」、緊接 RTC 或 回診。
+    // 只補「還沒到」的日期（> 今天 且 > 這次門診日）；該月最早那天已過就往後找同月下一個，整個月都過了就不動。
+    const YM_RTC_PATTERN = /(^|[^\d./A-Za-z])(\d{2})\/(\d{1,2})(?![\d/.])(?=\s*(?:[(（][^()（）\n]{0,20}[)）]\s*)?(?:RTC|回診))/gi;
+    function fillYearMonthRTC(plan, visitDate, todayStr) {
+        const floor = [visitDate || '', todayStr || formatDate(new Date())].sort().pop();
+        const changes = [];
+        const text = String(plan || '').replace(YM_RTC_PATTERN, (whole, pre, yy, mm) => {
+            const y = parseInt(yy, 10), mo = parseInt(mm, 10);
+            if (y <= 12 || mo < 1 || mo > 12) return whole;
+            const target = regularClinicDatesOfMonth(2000 + y, mo).find(ds => ds > floor);
+            if (!target) return whole;
+            const full = `${yy}/${String(mo).padStart(2, '0')}/${target.slice(8)}`;
+            changes.push({ from: `${yy}/${mm}`, to: full, date: target });
+            return pre + full;
+        });
+        return { text, changes };
+    }
+
     // 行級日期偵測（line 中所有日期）
     const LINE_DATE_PATTERN = /(\d{2})\/(\d{1,2})\/(\d{1,2})|(?:^|\s)(\d{1,2})\/(\d{1,2})(?!\d)/g;
     // 「討論／建議」行 → 不計入
@@ -4114,6 +4134,11 @@
         const cleanedProcStatuses = {};
         Object.entries(state.procStatusesTemp || {}).forEach(([k, v]) => { if (v) cleanedProcStatuses[k] = v; });
 
+        // 只寫年月的回診 → 補成該月最早的門診日（寫回輸入框，存檔失敗留在視窗裡也看得到改了什麼）
+        const planEl = document.getElementById('v-plan');
+        const ymFill = fillYearMonthRTC(planEl.value, date);
+        if (ymFill.changes.length) planEl.value = ymFill.text;
+
         const visit = {
             recordNumber,
             date,
@@ -4183,6 +4208,11 @@
             ]);
             // setTimeout 0：丟到下一個 tick，避開 iOS PWA 同步操作 DOM 偶發卡住問題
             setTimeout(() => closeVisitModal(), 0);
+            if (ymFill.changes.length) {
+                const wd = '日一二三四五六';
+                setStatus('connected', '📅 回診日自動補上：' + ymFill.changes
+                    .map(c => `${c.from} → ${c.to}（${wd[new Date(c.date + 'T00:00').getDay()]}）`).join('、'));
+            }
         } catch (err) {
             alert('儲存失敗：' + err.message);
         } finally {
