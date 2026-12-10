@@ -1773,18 +1773,15 @@
         return out.filter(ds => new Date(ds + 'T00:00').getDay() === 3 || ds >= THU_CLINIC_FROM).sort();
     }
 
-    // 門診日下拉最上面的「最近」兩組：今天起往後 8 週、往前 4 週的規律門診（都由近到遠）。
+    // 門診日下拉最上面的「接下來」組：今天起往後 8 週的規律門診（跟下面的年份清單同順序：越晚的越上面）。
     // 用週數不用次數：2027 起一個月 4 診，「4 次」只涵蓋 1 個月，隔年的診要到 12 月才會出現。
     // 區間跨年就自然帶到別年的日期，不需要「幾月起顯示隔年」的規則。加診日不列（多是 1~2 人的約診）。
-    const NEAR_WEEKS_AHEAD = 8, NEAR_WEEKS_BACK = 4;
+    const NEAR_WEEKS_AHEAD = 8;
     function nearClinicDates(allDates, todayStr) {
-        const shift = n => { const t = new Date(todayStr + 'T00:00'); t.setDate(t.getDate() + n); return formatDate(t); };
-        const hi = shift(NEAR_WEEKS_AHEAD * 7), lo = shift(-NEAR_WEEKS_BACK * 7);
-        const reg = allDates.filter(d => d.type === 'regular').map(d => d.date).sort();
-        return {
-            next: reg.filter(ds => ds >= todayStr && ds <= hi),
-            prev: reg.filter(ds => ds < todayStr && ds >= lo).reverse()
-        };
+        const t = new Date(todayStr + 'T00:00'); t.setDate(t.getDate() + NEAR_WEEKS_AHEAD * 7);
+        const hi = formatDate(t);
+        return allDates.filter(d => d.type === 'regular').map(d => d.date)
+            .filter(ds => ds >= todayStr && ds <= hi).sort().reverse();
     }
 
     function generateRegularClinicDates(monthsForward = 12) {
@@ -1921,9 +1918,9 @@
         const days = ['日', '一', '二', '三', '四', '五', '六'];
         const today = formatDate(new Date());
         const counts = state.visitCountsByDate || (state.visitCountsByDate = {});
-        // 最上面兩組「最近」（跨年份），下面才是該年全部。同一天會出現兩次（最近 + 該年），selected 只給上面那個
+        // 最上面一組「接下來 8 週」（跨年份），下面才是該年全部。同一天會出現兩次（接下來 + 該年），selected 只給上面那個
         const near = nearClinicDates(allDates, today);
-        const nearSet = new Set([...near.next, ...near.prev]);
+        const nearSet = new Set(near);
         const renderOptions = () => {
             const opt = (d, inNear) => {
                 const md = d.date.slice(5).replace('-', '/');
@@ -1935,7 +1932,7 @@
                 if (d.type === 'ad-hoc') textColor = '#fca5a5';
                 else if (d.date < today) textColor = '#94a3b8';     // 過去：灰
                 else textColor = '#86efac';                          // 今天 / 未來：綠
-                // 「最近」組裡不是今年的日期前面帶年份（27/01/07），免得跟今年同月日搞混
+                // 「接下來」組裡不是今年的日期前面帶年份（27/01/07），免得跟今年同月日搞混
                 const yy = (inNear && d.date.slice(0, 4) !== today.slice(0, 4)) ? d.date.slice(2, 4) + '/' : '';
                 const label = (d.type === 'ad-hoc' ? '★ ' : '') + `${yy}${md} (${wd})` + (d.type === 'ad-hoc' ? ' 加診' : '') + countStr;
                 const sel = d.date === currentValue && (inNear || !nearSet.has(d.date));
@@ -1943,7 +1940,7 @@
             };
             const grp = (label, list) => list.length
                 ? `<optgroup label="${label}">${list.map(ds => opt({ date: ds, type: 'regular' }, true)).join('')}</optgroup>` : '';
-            mdSel.innerHTML = grp(`接下來 ${NEAR_WEEKS_AHEAD} 週`, near.next) + grp(`前 ${NEAR_WEEKS_BACK} 週`, near.prev)
+            mdSel.innerHTML = grp(`接下來 ${NEAR_WEEKS_AHEAD} 週`, near)
                 + `<optgroup label="${currentYear} 年全部">${yearDates.map(d => opt(d, false)).join('')}</optgroup>`;
         };
         renderOptions();
